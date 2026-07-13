@@ -1,7 +1,7 @@
 import sys
 from urllib.parse import urlparse, parse_qs
 from src.infrastructure.adapters.factory import get_browser_repository
-from src.application.use_cases import ListInstalledBrowsersUseCase, GetBrowsingHistoryUseCase
+from src.application.use_cases import ListInstalledBrowsersUseCase, GetBrowsingHistoryUseCase, GetHistoryGroupedByDayUseCase
 
 def extract_search_query(url: str) -> str:
     try:
@@ -45,21 +45,28 @@ def main():
         print("\nNo browsers found or unsupported platform.")
         return
 
-    # 3. Execute browsing history Use Case
-    print("Reading browsing history...")
-    get_history_use_case = GetBrowsingHistoryUseCase(browser_repo)
-    history = get_history_use_case.execute(limit=100)
+    # 3. Execute browsing history Use Case (Grouped by Day)
+    print("Reading browsing history (grouped by day of the week)...")
+    get_grouped_history_use_case = GetHistoryGroupedByDayUseCase(browser_repo)
+    grouped_history = get_grouped_history_use_case.execute(limit=150)
     
-    if history:
-        print(f"\n=== Recent Browsing History (showing top {min(len(history), 20)}) ===")
-        for i, item in enumerate(history[:20], 1):
-            title = item.title if item.title else "(No Title)"
-            print(f"{i}. [{item.browser_name}] {item.visit_time}")
-            print(f"   Title: {title}")
-            print(f"   URL: {item.url}")
-            print()
-            
-        # 4. Extract and show search queries specifically
+    if grouped_history:
+        print("\n=== Browsing History Grouped by Day ===")
+        for day_name, items in grouped_history.items():
+            print(f"\n📅 {day_name} — {len(items)} візитів:")
+            for i, item in enumerate(items[:8], 1):  # Show top 8 per day
+                title = item.title if item.title else "(No Title)"
+                time_only = item.visit_time.split()[1] if len(item.visit_time.split()) > 1 else item.visit_time
+                print(f"  {i}. [{item.browser_name}] {time_only} | {title}")
+                print(f"     URL: {item.url}")
+            if len(items) > 8:
+                print(f"  ... та ще {len(items) - 8} візитів")
+        
+        # 4. Extract and show search queries specifically from all history
+        # Let's get raw history to extract queries
+        get_history_use_case = GetBrowsingHistoryUseCase(browser_repo)
+        history = get_history_use_case.execute(limit=200)
+        
         search_queries = []
         for item in history:
             query = extract_search_query(item.url)
