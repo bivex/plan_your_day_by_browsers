@@ -1,6 +1,28 @@
 import sys
+from urllib.parse import urlparse, parse_qs
 from src.infrastructure.adapters.factory import get_browser_repository
-from src.application.use_cases import ListInstalledBrowsersUseCase
+from src.application.use_cases import ListInstalledBrowsersUseCase, GetBrowsingHistoryUseCase
+
+def extract_search_query(url: str) -> str:
+    try:
+        parsed = urlparse(url)
+        domain = parsed.netloc.lower()
+        query_params = parse_qs(parsed.query)
+        
+        # Check standard search engines
+        if any(engine in domain for engine in ["google.", "bing.com", "duckduckgo.com", "yahoo.com", "yandex.", "ecosia.org"]):
+            if 'q' in query_params:
+                return query_params['q'][0]
+            elif 'p' in query_params:
+                return query_params['p'][0]
+                
+        # Check YouTube
+        if "youtube.com" in domain:
+            if "search_query" in query_params:
+                return query_params["search_query"][0]
+    except Exception:
+        pass
+    return None
 
 def main():
     print(f"Detecting installed browsers on {sys.platform.upper()} (Hexagonal DDD Architecture)...")
@@ -8,21 +30,59 @@ def main():
     # 1. Initialize the adapter (Port Implementation)
     browser_repo = get_browser_repository()
     
-    # 2. Inject adapter into the application Use Case
+    # 2. Execute browser listing Use Case
     list_browsers_use_case = ListInstalledBrowsersUseCase(browser_repo)
-    
-    # 3. Execute the Use Case
     browsers = list_browsers_use_case.execute()
     
     if browsers:
-        print(f"\nFound {len(browsers)} installed browser(s):")
+        print(f"\n=== Found {len(browsers)} installed browser(s) ===")
         for i, browser in enumerate(browsers, 1):
             print(f"{i}. {browser.name}")
             print(f"   Path: {browser.path}")
             print(f"   Details: {browser.details}")
-            print()
+        print()
     else:
         print("\nNo browsers found or unsupported platform.")
+        return
+
+    # 3. Execute browsing history Use Case
+    print("Reading browsing history...")
+    get_history_use_case = GetBrowsingHistoryUseCase(browser_repo)
+    history = get_history_use_case.execute(limit=100)
+    
+    if history:
+        print(f"\n=== Recent Browsing History (showing top {min(len(history), 20)}) ===")
+        for i, item in enumerate(history[:20], 1):
+            title = item.title if item.title else "(No Title)"
+            print(f"{i}. [{item.browser_name}] {item.visit_time}")
+            print(f"   Title: {title}")
+            print(f"   URL: {item.url}")
+            print()
+            
+        # 4. Extract and show search queries specifically
+        search_queries = []
+        for item in history:
+            query = extract_search_query(item.url)
+            if query:
+                search_queries.append({
+                    "query": query,
+                    "browser": item.browser_name,
+                    "time": item.visit_time,
+                    "url": item.url
+                })
+                
+        if search_queries:
+            print(f"\n=== Extracted Search Queries (found {len(search_queries)}) ===")
+            for i, sq in enumerate(search_queries[:15], 1):
+                print(f"{i}. [{sq['browser']}] {sq['time']}")
+                print(f"   Query: \"{sq['query']}\"")
+                print(f"   URL: {sq['url']}")
+                print()
+        else:
+            print("\nNo search engine queries found in the recent history.")
+    else:
+        print("\nCould not retrieve history. (Check if you have permissions or if browsers have history).")
 
 if __name__ == "__main__":
     main()
+

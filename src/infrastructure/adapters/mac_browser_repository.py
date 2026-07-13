@@ -2,8 +2,11 @@ import os
 import plistlib
 import glob
 import subprocess
+import sqlite3
+import tempfile
+import shutil
 from typing import List
-from src.domain.entities import Browser
+from src.domain.entities import Browser, HistoryItem
 from src.domain.ports import BrowserRepository
 
 class MacBrowserRepository(BrowserRepository):
@@ -113,3 +116,145 @@ class MacBrowserRepository(BrowserRepository):
                 details=f"Bundle ID: {bundle_id}"
             )
         return None
+
+    def list_history(self, limit: int = 100) -> List[HistoryItem]:
+        history_items = []
+        
+        # Mapping of bundle ID to list of database file paths (globs supported)
+        history_paths_map = {
+            "com.apple.Safari": [
+                os.path.expanduser("~/Library/Safari/History.db")
+            ],
+            "com.apple.SafariTechnologyPreview": [
+                os.path.expanduser("~/Library/Containers/com.apple.SafariTechnologyPreview/Data/Library/Safari/History.db")
+            ],
+            "com.google.Chrome": [
+                os.path.expanduser("~/Library/Application Support/Google/Chrome/Default/History")
+            ],
+            "com.google.Chrome.canary": [
+                os.path.expanduser("~/Library/Application Support/Google/Chrome Canary/Default/History")
+            ],
+            "org.mozilla.firefox": glob.glob(os.path.expanduser("~/Library/Application Support/Firefox/Profiles/*/places.sqlite")),
+            "com.brave.Browser": [
+                os.path.expanduser("~/Library/Application Support/BraveSoftware/Brave-Browser/Default/History")
+            ],
+            "org.chromium.Chromium": [
+                os.path.expanduser("~/Library/Application Support/Chromium/Default/History")
+            ],
+            "company.thebrowser.Browser": [
+                os.path.expanduser("~/Library/Application Support/Arc/User Data/Default/History")
+            ],
+            "com.microsoft.edgemac": [
+                os.path.expanduser("~/Library/Application Support/Microsoft Edge/Default/History")
+            ],
+            "com.operasoftware.Opera": [
+                os.path.expanduser("~/Library/Application Support/com.operasoftware.Opera/History")
+            ],
+            "com.vivaldi.Vivaldi": [
+                os.path.expanduser("~/Library/Application Support/Vivaldi/Default/History")
+            ],
+            "com.kagi.orion": [
+                os.path.expanduser("~/Library/Application Support/Orion/Defaults/History.db")
+            ]
+        }
+        
+        for bundle_id, paths in history_paths_map.items():
+            browser_name = self._known_browsers.get(bundle_id, bundle_id)
+            if not paths:
+                continue
+            for path in paths:
+                if not path or not os.path.exists(path):
+                    continue
+                    
+                items = self._query_history_db(path, bundle_id, browser_name, limit)
+                history_items.extend(items)
+                
+        # Sort all items descending by visit time
+        history_items.sort(key=lambda x: x.visit_time or "", reverse=True)
+        return history_items[:limit]
+
+    def _query_history_db(self, db_path: str, bundle_id: str, browser_name: str, limit: int) -> List[HistoryItem]:
+        items = []
+        
+        # Create a temp file to copy the database (prevents locking issues if browser is open)
+        temp_dir = tempfile.gettempdir()
+        temp_db_path = os.path.join(temp_dir, f"temp_browser_history_{os.path.basename(db_path)}")
+        
+        try:
+            shutil.copyfile(db_path, temp_db_path)
+        except Exception:
+            return []
+            
+        conn = None
+        try:
+            conn = sqlite3.connect(temp_db_path)
+            conn.row_factory = sqlite3.Row
+            cursor = conn.cursor()
+            
+            if bundle_id in ["com.apple.Safari", "com.apple.SafariTechnologyPreview", "com.kagi.orion"]:
+                query = """
+                SELECT url, title, datetime(visit_time + 978307200, 'unixepoch', 'localtime') AS visit_time_formatted
+                FROM history_visits
+                INNER JOIN history_items ON history_items.id = history_visits.history_item
+                WHERE visit_time IS NOT NULL AND url != ''
+                ORDER BY visit_time DESC
+                LIMIT ?
+                """
+                cursor.execute(query, (limit,))
+                for row in cursor.fetchall():
+                    title = row["title"] or ""
+                    items.append(HistoryItem(
+                        url=row["url"],
+                        title=title,
+                        visit_time=row["visit_time_formatted"] or "",
+                        browser_name=browser_name
+                    ))
+                    
+            elif bundle_id == "org.mozilla.firefox":
+                query = """
+                SELECT url, title, datetime(last_visit_date/1000000, 'unixepoch', 'localtime') AS visit_time_formatted
+                FROM moz_places
+                WHERE last_visit_date IS NOT NULL AND url != ''
+                ORDER BY last_visit_date DESC
+                LIMIT ?
+                """
+                cursor.execute(query, (limit,))
+                for row in cursor.fetchall():
+                    title = row["title"] or ""
+                    items.append(HistoryItem(
+                        url=row["url"],
+                        title=title,
+                        visit_time=row["visit_time_formatted"] or "",
+                        browser_name=browser_name
+                    ))
+                    
+            else:
+                query = """
+                SELECT url, title, datetime((last_visit_time/1000000)-11644473600, 'unixepoch', 'localtime') AS visit_time_formatted
+                FROM urls
+                WHERE last_visit_time IS NOT NULL AND url != ''
+                ORDER BY last_visit_time DESC
+                LIMIT ?
+                """
+                cursor.execute(query, (limit,))
+                for row in cursor.fetchall():
+                    title = row["title"] or ""
+                    items.append(HistoryItem(
+                        url=row["url"],
+                        title=title,
+                        visit_time=row["visit_time_formatted"] or "",
+                        browser_name=browser_name
+                    ))
+        except Exception:
+            pass
+        finally:
+            if conn:
+                conn.close()
+            try:
+                if os.path.exists(temp_db_path):
+                    os.remove(temp_db_path)
+            except Exception:
+                pass
+                
+        return items
+
