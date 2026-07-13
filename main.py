@@ -57,13 +57,12 @@ def main():
             for i, item in enumerate(items[:8], 1):  # Show top 8 per day
                 title = item.title if item.title else "(No Title)"
                 time_only = item.visit_time.split()[1] if len(item.visit_time.split()) > 1 else item.visit_time
-                print(f"  {i}. [{item.browser_name}] {time_only} | {title}")
+                print(f"  {i}. {time_only} | {title} [Браузер: {item.browser_name}]")
                 print(f"     URL: {item.url}")
             if len(items) > 8:
                 print(f"  ... та ще {len(items) - 8} візитів")
         
         # 4. Extract and show search queries specifically from all history
-        # Let's get raw history to extract queries
         get_history_use_case = GetBrowsingHistoryUseCase(browser_repo)
         history = get_history_use_case.execute(limit=200)
         
@@ -81,12 +80,12 @@ def main():
         if search_queries:
             print(f"\n=== Extracted Search Queries (found {len(search_queries)}) ===")
             for i, sq in enumerate(search_queries[:15], 1):
-                print(f"{i}. [{sq['browser']}] {sq['time']}")
-                print(f"   Query: \"{sq['query']}\"")
+                print(f"{i}. \"{sq['query']}\" [Браузер: {sq['browser']}] — {sq['time']}")
                 print(f"   URL: {sq['url']}")
                 print()
         else:
             print("\nNo search engine queries found in the recent history.")
+
     else:
         print("\nCould not retrieve history. (Check if you have permissions or if browsers have history).")
 
