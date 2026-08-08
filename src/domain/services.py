@@ -173,3 +173,69 @@ class SystemActivityCategorizer:
             return f"💻 CLI ({first_word})"
 
 
+class WorkReportGenerator:
+    @staticmethod
+    def generate_markdown(summary) -> str:
+        from_str = summary.from_time.strftime("%Y-%m-%d %H:%M:%S")
+        to_str = summary.to_time.strftime("%Y-%m-%d %H:%M:%S")
+
+        md = []
+        md.append("# 📋 Звіт про роботу та контекст активності / Work Activity Report")
+        md.append(f"**Період:** `{from_str} — {to_str}`\n")
+
+        md.append("## 📊 Загальні метрики активності:")
+        md.append(f"- 🌐 **Всього веб-візитів:** {summary.total_visits}")
+        if summary.system_items:
+            md.append(f"- 🖥️ **Записів системної активності:** {len(summary.system_items)}")
+        md.append("")
+
+        if summary.app_usage_summary:
+            md.append("## 📱 Екранний час та використання програм (Screen Time):")
+            md.append("| Програма | Активний час | Сесій | Опис активності |")
+            md.append("|---|---|---|---|")
+            for app, dur, count in summary.app_usage_summary[:10]:
+                time_str = f"{dur / 60:.1f} хв" if dur >= 60 else f"{int(dur)} сек"
+                desc = "Розробка / Термінал" if "Terminal" in app or "iTerm" in app or "Code" in app or "Xcode" in app else \
+                       "Браузер / Дослідження" if "Safari" in app or "Chrome" in app or "Firefox" in app or "Arc" in app else \
+                       "Комунікація" if "Telegram" in app or "Viber" in app or "Slack" in app or "Discord" in app else \
+                       "Робота з файлами / Документами"
+                md.append(f"| **{app}** | {time_str} | {count} | {desc} |")
+            md.append("")
+
+        if summary.top_domains:
+            md.append("## 🌐 Ключові веб-ресурси (Top Work Destinations):")
+            for idx, (domain, count) in enumerate(summary.top_domains[:10], 1):
+                md.append(f"{idx}. `{domain}` — **{count}** візитів")
+            md.append("")
+
+        if summary.search_queries:
+            md.append("## 🔍 Основні напрямки пошуку (Search Queries):")
+            unique_queries = []
+            seen = set()
+            for sq in summary.search_queries:
+                q = sq["query"].strip()
+                if q and q not in seen:
+                    seen.add(q)
+                    unique_queries.append(f"- \"{q}\"")
+                if len(unique_queries) >= 12:
+                    break
+            md.extend(unique_queries)
+            md.append("")
+
+        md.append("## 📌 Готовий підсумок для Daily Standup / Робочого звіту:")
+        md.append("> **Основний фокус активності:**")
+        
+        # Build highlights
+        top_apps = [app for app, _, _ in summary.app_usage_summary[:3]] if summary.app_usage_summary else []
+        top_sites = [domain for domain, _ in summary.top_domains[:4]] if summary.top_domains else []
+
+        if top_apps:
+            md.append(f"> - **Основні інструменти:** {', '.join(top_apps)}")
+        if top_sites:
+            md.append(f"> - **Ключові веб-ресурси:** {', '.join(top_sites)}")
+        md.append("> - **Завдання:** Розробка проектів, тестування, технічний пошук інформації та комунікації.")
+
+        return "\n".join(md)
+
+
+

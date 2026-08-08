@@ -8,9 +8,13 @@ from src.application.use_cases import (
     GetHistoryGroupedByDayUseCase,
     AnalyzeRecentActivityUseCase
 )
-from src.domain.services import SearchQueryExtractor
+from src.domain.services import SearchQueryExtractor, WorkReportGenerator
 
-def print_analysis(summary, day_limit=None, query_limit=None):
+def print_analysis(summary, day_limit=None, query_limit=None, as_report=False):
+    if as_report:
+        print("\n" + WorkReportGenerator.generate_markdown(summary))
+        return
+
     from_str = summary.from_time.strftime("%Y-%m-%d %H:%M:%S")
     to_str = summary.to_time.strftime("%Y-%m-%d %H:%M:%S")
     
@@ -82,6 +86,7 @@ def main():
     parser.add_argument("-d", "--day-limit", type=int, default=8, help="Limit of items to display per day (default: 8)")
     parser.add_argument("-q", "--query-limit", type=int, default=15, help="Limit of search queries to display (default: 15)")
     parser.add_argument("-y", "--yesterday", action="store_true", help="Analyze what you were doing from the start of yesterday until now")
+    parser.add_argument("-r", "--report", action="store_true", help="Generate a structured Markdown Work Summary Report for standups")
     parser.add_argument("--analyze", action="store_true", help="Run activity categorization and recent analysis")
     
     args = parser.parse_args()
@@ -121,13 +126,13 @@ def main():
         print("\nNo browsers found or unsupported platform.")
         return
 
-    # If --yesterday or --analyze flag is set, run analysis use case
-    if args.yesterday or args.analyze:
+    # If --report, --yesterday or --analyze flag is set, run analysis use case
+    if args.report or args.yesterday or args.analyze:
         analyze_use_case = AnalyzeRecentActivityUseCase(browser_repo, system_repo=system_repo)
         now = datetime.now()
         yesterday_start = (now - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
         summary = analyze_use_case.execute(from_time=yesterday_start, to_time=now, limit=db_limit if not args.yesterday else 50000)
-        print_analysis(summary, day_limit=day_limit, query_limit=query_limit)
+        print_analysis(summary, day_limit=day_limit, query_limit=query_limit, as_report=args.report)
         return
 
     # Default run: Grouped History + Search Queries
