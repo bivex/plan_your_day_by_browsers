@@ -1,9 +1,9 @@
-from typing import List
+from typing import List, Optional
 from collections import defaultdict
 from datetime import datetime, timedelta
-from src.domain.entities import Browser, HistoryItem, ActivitySummary
-from src.domain.ports import BrowserRepository
-from src.domain.services import SearchQueryExtractor, ActivityCategorizer
+from src.domain.entities import Browser, HistoryItem, ActivitySummary, SystemActivityItem
+from src.domain.ports import BrowserRepository, SystemRepository
+from src.domain.services import SearchQueryExtractor, ActivityCategorizer, SystemActivityCategorizer
 
 class ListInstalledBrowsersUseCase:
     def __init__(self, browser_repo: BrowserRepository):
@@ -54,8 +54,9 @@ class GetHistoryGroupedByDayUseCase:
         return {key: grouped[key] for key in sorted_keys}
 
 class AnalyzeRecentActivityUseCase:
-    def __init__(self, browser_repo: BrowserRepository):
+    def __init__(self, browser_repo: BrowserRepository, system_repo: Optional[SystemRepository] = None):
         self._browser_repo = browser_repo
+        self._system_repo = system_repo
         self._weekdays_ua = {
             "Monday": "Понеділок",
             "Tuesday": "Вівторок",
@@ -128,6 +129,43 @@ class AnalyzeRecentActivityUseCase:
             
         top_domains = sorted(domain_counts.items(), key=lambda x: x[1], reverse=True)[:15]
         sorted_categories = dict(sorted(categories.items(), key=lambda x: x[1], reverse=True))
+
+        # macOS System History Analysis (App Screen Time + Shell Commands)
+        app_usage_summary = []
+        shell_commands_summary = []
+        system_items = []
+
+        if self._system_repo:
+            system_items = self._system_repo.get_app_usage(from_time, to_time)
+            shell_items = self._system_repo.get_shell_history(from_time, to_time)
+
+            # Summarize App Usage
+            app_durations = defaultdict(float)
+            app_counts = defaultdict(int)
+            for item in system_items:
+                app_durations[item.name] += item.duration_seconds
+                app_counts[item.name] += 1
+
+            app_usage_summary = sorted(
+                [(app, app_durations[app], app_counts[app]) for app in app_durations],
+                key=lambda x: x[1],
+                reverse=True
+            )
+
+            # Summarize Shell Commands
+            shell_counts = defaultdict(int)
+            for item in shell_items:
+                cat = item.details or "CLI"
+                shell_counts[cat] += 1
+
+            shell_commands_summary = sorted(
+                shell_counts.items(),
+                key=lambda x: x[1],
+                reverse=True
+            )
+
+            system_items.extend(shell_items)
+            system_items.sort(key=lambda x: x.timestamp, reverse=True)
         
         return ActivitySummary(
             from_time=from_time,
@@ -137,8 +175,14 @@ class AnalyzeRecentActivityUseCase:
             top_domains=top_domains,
             grouped_by_day=dict(grouped_by_day),
             search_queries=search_queries,
-            items=items_only
+            items=items_only,
+            app_usage_summary=app_usage_summary,
+            shell_commands_summary=shell_commands_summary,
+            system_items=system_items
         )
+
+
+
 
 
 

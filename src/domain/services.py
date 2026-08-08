@@ -104,3 +104,72 @@ class ActivityCategorizer:
             
         return "🌐 Other Web Activity"
 
+
+class SystemActivityCategorizer:
+    _bundle_map = {
+        "com.googlecode.iterm2": "iTerm2 Terminal",
+        "com.apple.Terminal": "Apple Terminal",
+        "com.microsoft.VSCode": "VS Code",
+        "com.github.GitHubClient": "GitHub Desktop",
+        "com.apple.dt.Xcode": "Xcode",
+        "com.apple.Safari": "Safari",
+        "com.google.Chrome": "Google Chrome",
+        "org.mozilla.firefox": "Firefox",
+        "com.brave.Browser": "Brave Browser",
+        "company.thebrowser.Browser": "Arc Browser",
+        "com.tinyspeck.slackmacgap": "Slack",
+        "com.hnc.Discord": "Discord",
+        "com.tdesktop.Telegram": "Telegram",
+        "ru.keepcoder.Telegram": "Telegram",
+        "com.viber.osx": "Viber",
+        "com.apple.finder": "Finder",
+        "com.apple.Preview": "Preview (PDF/Images)",
+        "com.apple.TextEdit": "TextEdit",
+        "com.apple.Notes": "Apple Notes",
+        "com.apple.Music": "Apple Music",
+        "com.spotify.client": "Spotify",
+        "com.apple.iCal": "Calendar",
+        "com.apple.mail": "Apple Mail",
+        "com.apple.systempreferences": "System Settings",
+        "com.apple.SystemSettings": "System Settings",
+        "com.pdfeditor.pdfeditormac": "PDF Editor"
+    }
+
+    @staticmethod
+    def map_bundle_id(bundle_id: str) -> str:
+        if bundle_id in SystemActivityCategorizer._bundle_map:
+            return SystemActivityCategorizer._bundle_map[bundle_id]
+        
+        # Fallback formatting: e.g. "com.apple.calculator" -> "Calculator"
+        parts = bundle_id.split(".")
+        if len(parts) > 1:
+            name = parts[-1]
+            return name.replace("-", " ").replace("_", " ").title()
+        return bundle_id
+
+    @staticmethod
+    def categorize_command(cmd: str) -> str:
+        cmd_trim = cmd.strip()
+        if not cmd_trim:
+            return "Empty"
+            
+        first_word = cmd_trim.split()[0].lower()
+        
+        if first_word in ["git", "gh"]:
+            return "🔧 Git & Version Control"
+        elif first_word in ["python", "python3", "pip", "pytest", "poetry", "venv"]:
+            return "🐍 Python Development"
+        elif first_word in ["node", "npm", "yarn", "pnpm", "npx", "bun"]:
+            return "⚡ Node.js / JavaScript"
+        elif first_word in ["docker", "docker-compose", "kubectl", "helm"]:
+            return "🐳 Containers & DevOps"
+        elif first_word in ["cd", "ls", "pwd", "mkdir", "rm", "cp", "mv", "touch", "open", "cat"]:
+            return "📁 File & Navigation"
+        elif first_word in ["agy", "claude", "gpt", "ollama"]:
+            return "🤖 AI & Agent CLI"
+        elif first_word in ["brew", "sudo", "ps", "top", "kill", "curl", "wget", "chmod"]:
+            return "⚙️ System & Package Management"
+        else:
+            return f"💻 CLI ({first_word})"
+
+

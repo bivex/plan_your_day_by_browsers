@@ -14,43 +14,56 @@ def print_analysis(summary, day_limit=None, query_limit=None):
     from_str = summary.from_time.strftime("%Y-%m-%d %H:%M:%S")
     to_str = summary.to_time.strftime("%Y-%m-%d %H:%M:%S")
     
-    print("\n" + "=" * 70)
-    print(f"📊 АНАЛІЗ АКТИВНОСТІ: ВІД ВЧОРАШНЬОГО ДНЯ ДО ПОТОЧНОГО МОМЕНТУ")
+    print("\n" + "=" * 75)
+    print(f"📊 ПОВНИЙ АНАЛІЗ АКТИВНОСТІ (СИСТЕМА MACOS ТА БРАУЗЕРИ)")
     print(f"⏱️  Період: {from_str} — {to_str}")
-    print(f"📈 Всього зафіксовано візитів: {summary.total_visits}")
-    print("=" * 70)
-    
-    if summary.total_visits == 0:
-        print("\nЗа цей період немає записів про відвідування веб-сторінок.")
-        return
+    print(f"📈 Веб-візитів: {summary.total_visits} | Записів системної активності: {len(summary.system_items)}")
+    print("=" * 75)
 
-    # 1. Categories
-    print("\n🏷️  Категорії активності:")
-    total = summary.total_visits
-    for cat, count in summary.categories.items():
-        pct = (count / total) * 100
-        bar_len = int(pct / 5)
-        bar = "█" * bar_len
-        print(f"  {cat:<30} : {count:>4} ({pct:>5.1f}%) [{bar:<20}]")
+    # 1. macOS Application Usage & Screen Time
+    if summary.app_usage_summary:
+        print("\n📱 Використання програм та екранний час macOS (App Screen Time):")
+        for idx, (app_name, dur_sec, count) in enumerate(summary.app_usage_summary[:12], 1):
+            if dur_sec >= 60:
+                time_str = f"{dur_sec / 60:.1f} хв"
+            else:
+                time_str = f"{int(dur_sec)} сек"
+            print(f"  {idx:>2}. {app_name:<35} — {time_str:>9} ({count} сесій/фокусів)")
 
-    # 2. Top Domains
+    # 2. macOS Shell Commands
+    if summary.shell_commands_summary:
+        print("\n💻 Команди Terminal / Shell macOS:")
+        for idx, (cat, count) in enumerate(summary.shell_commands_summary[:10], 1):
+            print(f"  {idx:>2}. {cat:<35} — {count} команд")
+
+    # 3. Web Categories
+    if summary.categories and summary.total_visits > 0:
+        print("\n🏷️  Категорії веб-активності:")
+        total = summary.total_visits
+        for cat, count in summary.categories.items():
+            pct = (count / total) * 100
+            bar_len = int(pct / 5)
+            bar = "█" * bar_len
+            print(f"  {cat:<30} : {count:>4} ({pct:>5.1f}%) [{bar:<20}]")
+
+    # 4. Top Web Domains
     if summary.top_domains:
-        print("\n🌐 Топ-15 відвіданих доменів/сайтів:")
+        print("\n🌐 Топ-15 відвіданих веб-сайтів:")
         for idx, (domain, count) in enumerate(summary.top_domains, 1):
             print(f"  {idx:>2}. {domain:<35} — {count} візитів")
 
-    # 3. Search Queries
+    # 5. Search Queries
     if summary.search_queries:
         total_q = len(summary.search_queries)
         display_q = summary.search_queries if query_limit is None else summary.search_queries[:query_limit]
-        print(f"\n🔍 Пошукові запити (показано {len(display_q)} з {total_q}):")
+        print(f"\n🔍 Пошукові запити браузерів (показано {len(display_q)} з {total_q}):")
         for idx, sq in enumerate(display_q, 1):
             print(f"  {idx:>2}. \"{sq['query']}\" [{sq['browser']}] — {sq['time']}")
         if query_limit is not None and total_q > query_limit:
             print(f"     ... та ще {total_q - query_limit} запитів (використовуйте -a/--all для повного списку)")
 
-    # 4. Grouped Timeline
-    print("\n📅 Хронологічний розбір активності (від тепер до вчора):")
+    # 6. Grouped Timeline
+    print("\n📅 Хронологічний розбір веб-активності (від тепер до вчора):")
     for day_label, items in summary.grouped_by_day.items():
         print(f"\n📌 {day_label} — {len(items)} візитів:")
         display_items = items if day_limit is None else items[:day_limit]
@@ -63,8 +76,8 @@ def print_analysis(summary, day_limit=None, query_limit=None):
             print(f"  ... та ще {len(items) - day_limit} візитів (використовуйте -a/--all для повного списку)")
 
 def main():
-    parser = argparse.ArgumentParser(description="Browser Tracker & History Analyzer")
-    parser.add_argument("-a", "--all", action="store_true", help="Show all history items and search queries without truncation")
+    parser = argparse.ArgumentParser(description="Browser & macOS System History Analyzer")
+    parser.add_argument("-a", "--all", action="store_true", help="Show all history items without truncation")
     parser.add_argument("-l", "--limit", type=int, default=150, help="Total history items to query from databases (default: 150)")
     parser.add_argument("-d", "--day-limit", type=int, default=8, help="Limit of items to display per day (default: 8)")
     parser.add_argument("-q", "--query-limit", type=int, default=15, help="Limit of search queries to display (default: 15)")
@@ -86,6 +99,14 @@ def main():
     
     browser_repo = get_browser_repository()
     
+    system_repo = None
+    if sys.platform == "darwin":
+        try:
+            from src.infrastructure.adapters.mac_system_repository import MacSystemRepository
+            system_repo = MacSystemRepository()
+        except Exception:
+            pass
+
     list_browsers_use_case = ListInstalledBrowsersUseCase(browser_repo)
     browsers = list_browsers_use_case.execute()
     
@@ -102,7 +123,7 @@ def main():
 
     # If --yesterday or --analyze flag is set, run analysis use case
     if args.yesterday or args.analyze:
-        analyze_use_case = AnalyzeRecentActivityUseCase(browser_repo)
+        analyze_use_case = AnalyzeRecentActivityUseCase(browser_repo, system_repo=system_repo)
         now = datetime.now()
         yesterday_start = (now - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
         summary = analyze_use_case.execute(from_time=yesterday_start, to_time=now, limit=db_limit if not args.yesterday else 50000)
@@ -162,4 +183,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
